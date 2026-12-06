@@ -14,18 +14,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 沒新 commit 就跳過；workflow_dispatch 視為強制重建
+      - name: Check for changes since last nightly
+        id: changes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LAST=$(gh api "repos/${GITHUB_REPOSITORY}/commits/nightly" --jq '.sha' 2>/dev/null || true)
+          if [ -n "$LAST" ] && [ "$LAST" = "$GITHUB_SHA" ]; then
+            echo "No new commits since nightly ($LAST); skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.changes.outputs.skip != 'true'
         with:
           targets: aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.changes.outputs.skip != 'true'
 
       # ubuntu-latest 預裝 Android NDK (ANDROID_SDK_ROOT/ndk/<ver>); xtask 自動挑最高版本
       - name: cargo xtask pack
+        if: steps.changes.outputs.skip != 'true'
         run: cargo xtask pack
 
       # 滾動 nightly: 刪舊版+tag, 再自動从 main 重建, 資產名固定 theraohe.tar.gz (pre-release)
       - name: Publish rolling nightly
+        if: steps.changes.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
